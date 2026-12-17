@@ -353,8 +353,18 @@ function markReady() {
 // Never leave a page hidden if the background does not answer
 var dpReadyFallback = setTimeout(markReady, 3000);
 
-// Bootstrap: ask the background (once) whether this tab should be cloaked and with which settings
-dpSend({reqtype: "get-cloak-state"}, function(state) {
+// URL of the top-level page. While a page is prerendered (omnibox or speculation rules), the tab
+// still reports the URL of the page it shows, so the background decides from this one instead.
+function dpTopUrl() {
+	var ancestors = location.ancestorOrigins;
+	return (ancestors && ancestors.length) ? ancestors[ancestors.length - 1] : location.href;
+}
+function requestCloakState(callback) {
+	dpSend({reqtype: "get-cloak-state", topUrl: dpTopUrl()}, callback);
+}
+
+// Bootstrap: ask the background whether this tab should be cloaked and with which settings
+requestCloakState(function(state) {
 	if (!state || !state.settings) { markReady(); return; }
 	var settings = state.settings;
 	var setHotkeys = function() { hotkeySet(settings.enableToggle, settings.hotkey, settings.paranoidhotkey); };
@@ -366,3 +376,14 @@ dpSend({reqtype: "get-cloak-state"}, function(state) {
 	}
 	markReady();
 });
+// A prerendered page is decided without touching the tab state. Once it is shown, ask again so
+// the cloak, the tab state and the icon match the page the tab now displays.
+if (document.prerendering) {
+	document.addEventListener('prerenderingchange', function() {
+		requestCloakState(function(state) {
+			if (!state || !state.settings) return;
+			if (state.shouldCloak) applyCloak(state.settings);
+			else if (dpCloaked) removeCss();
+		});
+	}, {once: true});
+}

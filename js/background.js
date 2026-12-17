@@ -567,6 +567,14 @@ var requestDispatchTable = {
 	// Single round trip used by the content script: should this tab be cloaked, and with which settings
 	"get-cloak-state": function(request, sender, sendResponse) {
 		if (!sender.tab) { sendResponse({shouldCloak: false, settings: getSettings()}); return; }
+		// A prerendered page runs while the tab still shows (and reports the URL of) the previous
+		// page. Decide from the prerendered page's URL and leave the tab state alone; the content
+		// script asks again when the page is activated.
+		if (sender.documentLifecycle === 'prerender') {
+			var url = (request && typeof request.topUrl === 'string') ? request.topUrl : sender.url;
+			sendResponse({shouldCloak: enabled({id: sender.tab.id, url: url}) === 'true', settings: getSettings()});
+			return;
+		}
 		var enable = evaluateTab(sender.tab);
 		sendResponse({shouldCloak: enable === 'true', settings: getSettings()});
 	},
